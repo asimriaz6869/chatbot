@@ -1,0 +1,82 @@
+# LoCoNet Admin Console — Docker Compose
+# Usage:  docker compose up --build
+# UI:     http://localhost:8080
+# API:    http://localhost:8000/api/v1
+# Mongo:  localhost:27017
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: loconet-mongo
+    restart: unless-stopped
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - loconet
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    container_name: loconet-backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      APP_NAME: "LoCoNet Admin"
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: "${APP_KEY:-base64:gNHbNlDlexaOG4ElfYcux0oBqwfYWTnUFfak2zkXn1E=}"
+      APP_URL: "${APP_URL:-http://localhost:8000}"
+      FRONTEND_URL: "${FRONTEND_URL:-http://localhost:8080}"
+      SANCTUM_STATEFUL_DOMAINS: "localhost:8080,127.0.0.1:8080,localhost,127.0.0.1"
+      DB_CONNECTION: mongodb
+      DB_HOST: mongo
+      DB_PORT: 27017
+      DB_DATABASE: "${MONGO_DATABASE:-loconet_admin}"
+      MONGODB_URI: "mongodb://mongo:27017"
+      MONGODB_DATABASE: "${MONGO_DATABASE:-loconet_admin}"
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      FILESYSTEM_DISK: public
+      LOG_CHANNEL: stderr
+      RUN_SEED: "${RUN_SEED:-true}"
+    volumes:
+      - backend_storage:/var/www/html/storage/app
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - loconet
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8000/api/v1}"
+    container_name: loconet-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - backend
+    networks:
+      - loconet
+
+volumes:
+  mongo_data:
+  backend_storage:
+
+networks:
+  loconet:
+    driver: bridge

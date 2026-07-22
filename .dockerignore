@@ -1,0 +1,17 @@
+# Repo root
+.git
+.gitignore
+**/.env
+**/node_modules
+**/vendor
+**/storage/logs/*
+**/storage/framework/cache/*
+**/storage/framework/sessions/*
+**/storage/framework/views/*
+**/bootstrap/cache/*.php
+lovable_UI/dist
+backend/public/storage
+*.md
+!docker/README.md
+agent-transcripts
+.cursor

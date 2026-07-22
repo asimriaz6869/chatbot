@@ -3,7 +3,9 @@
 ```
 chat-admin-console-main/
 ├── backend/                          # Laravel API + MongoDB + Sanctum
-└── lovable_UI/                       # React admin console (Lovable)
+├── lovable_UI/                       # React admin console (Lovable)
+├── docker/                           # Dockerfiles & Docker docs
+└── docker-compose.yml                # Frontend + Backend + MongoDB
 ```
 
 ## Auth API
@@ -25,7 +27,22 @@ chat-admin-console-main/
 - Backend: Laravel 13 + Sanctum + MongoDB (`loconet_admin`)
 - Frontend: Vite React (`lovable_UI`)
 
-### Run locally
+## Run with Docker (recommended)
+
+```bash
+# From project root
+docker compose up --build
+```
+
+| App      | URL                          |
+|----------|------------------------------|
+| Frontend | http://localhost:8080        |
+| Backend  | http://localhost:8000/api/v1 |
+| MongoDB  | localhost:27017              |
+
+See [docker/README.md](docker/README.md) for details.
+
+### Run locally (without Docker)
 
 ```bash
 # Backend (MongoDB must be running on localhost:27017)
