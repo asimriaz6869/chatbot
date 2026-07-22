@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { REPORTS, MEDIA, CONVERSATIONS, filterByProject, getUserById, getConversationById, getMessagesForConversation } from "@/stores/mockData";
 import { useProjects } from "@/hooks/useProjectStore";
+import { useAuth } from "@/contexts/AuthContext";
+import { maskEmail } from "@/lib/privacy";
 import {
   ArrowLeft, Search, AlertTriangle, Eye, CheckCircle, Clock,
   MoreHorizontal, FileImage, FileAudio, Film, FileText, Flag,
@@ -18,6 +20,34 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import MediaGallery, { GalleryItem } from "@/components/MediaGallery";
+
+function SensitiveText({
+  children,
+  blurred,
+  className,
+}: {
+  children: ReactNode;
+  blurred: boolean;
+  className?: string;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const isBlurred = blurred && !revealed;
+
+  return (
+    <span
+      className={cn(className, isBlurred && "cursor-pointer select-none")}
+      style={isBlurred ? { filter: "blur(6px)" } : undefined}
+      title={isBlurred ? "Click to reveal" : undefined}
+      onClick={(e) => {
+        if (!isBlurred) return;
+        e.stopPropagation();
+        setRevealed(true);
+      }}
+    >
+      {children}
+    </span>
+  );
+}
 
 const statusStyles: Record<string, string> = {
   pending: "bg-warning/10 text-warning",
@@ -57,13 +87,17 @@ const REPORT_EVIDENCE: Record<string, { type: "image" | "voice" | "video" | "doc
 export default function ProjectReportsPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
+  const { privacyPreferences } = useAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedReport, setSelectedReport] = useState<typeof REPORTS[0] | null>(null);
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"summary" | "evidence" | "chat" | "actions">("summary");
+
+  const hideSensitive = privacyPreferences.hide_sensitive;
+  const blurContent = privacyPreferences.blur_content;
 
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
@@ -102,7 +136,9 @@ export default function ProjectReportsPage() {
             <AlertTriangle className={cn("h-5 w-5", report!.status === "pending" ? "text-warning" : report!.status === "review" ? "text-primary" : "text-success")} />
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg font-bold leading-none">{report!.content}</h1>
+                <h1 className="text-lg font-bold leading-none">
+                  <SensitiveText blurred={blurContent}>{report!.content}</SensitiveText>
+                </h1>
                 <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider", statusStyles[report!.status])}>{report!.status}</span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-muted-foreground uppercase">{report!.type}</span>
               </div>
@@ -160,7 +196,9 @@ export default function ProjectReportsPage() {
             {/* Report info */}
             <div className="rounded-xl border bg-card p-5 space-y-3">
               <h3 className="text-sm font-semibold">Report Details</h3>
-              <p className="text-sm text-foreground/80">{report!.description}</p>
+              <p className="text-sm text-foreground/80">
+                <SensitiveText blurred={blurContent}>{report!.description}</SensitiveText>
+              </p>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="rounded-lg border p-3">
                   <span className="text-[11px] text-muted-foreground">Type</span>
@@ -192,7 +230,11 @@ export default function ProjectReportsPage() {
                   </div>
                   <div className="flex-1">
                     <div className="text-sm font-semibold">{reporter?.name || report!.reporter}</div>
-                    <div className="text-xs text-muted-foreground">{reporter?.email || "—"}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {reporter?.email
+                        ? (hideSensitive ? maskEmail(reporter.email) : reporter.email)
+                        : "—"}
+                    </div>
                   </div>
                   {reporter && (
                     <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full uppercase", reporter.role === "Admin" ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground")}>{reporter.role}</span>
@@ -208,7 +250,11 @@ export default function ProjectReportsPage() {
                   </div>
                   <div className="flex-1">
                     <div className="text-sm font-semibold">{reportedUser?.name || report!.reportedUser}</div>
-                    <div className="text-xs text-muted-foreground">{reportedUser?.email || "External user"}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {reportedUser?.email
+                        ? (hideSensitive ? maskEmail(reportedUser.email) : reportedUser.email)
+                        : "External user"}
+                    </div>
                   </div>
                   <Button variant="outline" size="sm" className="text-xs h-7 gap-1 text-destructive" onClick={() => toast.success("User blocked")}>
                     <Ban className="h-3 w-3" /> Block
@@ -276,11 +322,14 @@ export default function ProjectReportsPage() {
                       <span className="text-sm font-semibold">{reportedMsg.senderName}</span>
                       <span className="text-[10px] text-muted-foreground">{formatTime(reportedMsg.timestamp)}</span>
                     </div>
-                    <p className="text-sm mt-0.5">{reportedMsg.content}</p>
+                    <p className="text-sm mt-0.5">
+                      <SensitiveText blurred={blurContent}>{reportedMsg.content}</SensitiveText>
+                    </p>
                   </div>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  <strong>Reason:</strong> {report!.description}
+                  <strong>Reason:</strong>{" "}
+                  <SensitiveText blurred={blurContent}>{report!.description}</SensitiveText>
                 </div>
               </div>
             )}
@@ -386,7 +435,9 @@ export default function ProjectReportsPage() {
                                     <span className={cn("text-[9px] px-2 py-0.5 rounded-full font-bold uppercase", statusStyles[report!.status])}>{report!.status}</span>
                                   </div>
                                 )}
-                                <p>{msg.content}</p>
+                                <p>
+                                  <SensitiveText blurred={blurContent && isReported}>{msg.content}</SensitiveText>
+                                </p>
 
                                 {msg.type !== "text" && (
                                   <div className={cn(
@@ -518,11 +569,16 @@ export default function ProjectReportsPage() {
                     onClick={() => setGalleryIndex(idx)}
                     className="rounded-xl border bg-card overflow-hidden cursor-pointer hover:border-primary/30 hover:shadow-md transition-all group"
                   >
-                    <div className="h-28 bg-secondary/50 flex items-center justify-center relative">
+                    <div className="h-28 bg-secondary/50 flex items-center justify-center relative" style={blurContent ? { filter: "blur(8px)" } : undefined}>
                       {mediaIcon(e.type, "h-8 w-8")}
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
                         <Eye className="h-5 w-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
+                      {blurContent && (
+                        <span className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] font-semibold bg-background/90 px-2 py-0.5 rounded-full">
+                          Blurred
+                        </span>
+                      )}
                     </div>
                     <div className="p-3 flex items-center justify-between">
                       <div>
@@ -695,7 +751,9 @@ export default function ProjectReportsPage() {
                 {/* Report */}
                 <div className="flex items-center gap-2.5 min-w-0">
                   <AlertTriangle className={cn("h-4 w-4 shrink-0", r.status === "pending" ? "text-warning" : r.status === "review" ? "text-primary" : "text-success")} />
-                  <span className="text-sm font-medium truncate">{r.content}</span>
+                  <span className="text-sm font-medium truncate">
+                    <SensitiveText blurred={blurContent}>{r.content}</SensitiveText>
+                  </span>
                 </div>
 
                 {/* Type */}

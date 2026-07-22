@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { PageHeader, SectionCard, StatusBadge } from "@/components/ui-shared";
 import { USERS, filterByProject } from "@/stores/mockData";
 import { useProjects } from "@/hooks/useProjectStore";
+import { useAuth } from "@/contexts/AuthContext";
+import { maskEmail } from "@/lib/privacy";
 import { Search, ArrowLeft, Eye, ShieldBan, MoreHorizontal, Circle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -12,8 +14,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 export default function ProjectUsersPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
+  const { privacyPreferences } = useAuth();
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
@@ -24,6 +27,7 @@ export default function ProjectUsersPage() {
   if (roleFilter !== "all") users = users.filter(u => u.role === roleFilter);
 
   const roles = [...new Set(filterByProject(USERS, project.name).map(u => u.role))];
+  const hideSensitive = privacyPreferences.hide_sensitive;
 
   return (
     <div className="animate-fade-in space-y-6">
@@ -73,7 +77,9 @@ export default function ProjectUsersPage() {
                     </div>
                     <div>
                       <div className="text-sm font-semibold">{u.name}</div>
-                      <div className="text-xs text-muted-foreground">{u.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {hideSensitive ? maskEmail(u.email) : u.email}
+                      </div>
                     </div>
                   </div>
                 </TableCell>

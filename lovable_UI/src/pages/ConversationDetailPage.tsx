@@ -78,7 +78,7 @@ type TabKey = "messages" | "media" | "participants" | "reports" | "moderation";
 export default function ConversationDetailPage() {
   const { projectId, conversationId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
   const conversation = conversationId ? getConversationById(conversationId) : undefined;
   const messages = conversationId ? getMessagesForConversation(conversationId) : [];

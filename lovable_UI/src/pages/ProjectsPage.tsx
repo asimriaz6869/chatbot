@@ -23,10 +23,11 @@ const AUTH_MODES = [
 const DEFAULT_MODULES = ["Chat", "Signaling", "Notifications"];
 
 export default function ProjectsPage() {
-  const projects = useProjects();
+  const { projects, loading, error } = useProjects();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     name: "",
     platform: "YekBun",
@@ -39,13 +40,38 @@ export default function ProjectsPage() {
   const archived = projects.filter(p => p.archived);
   const filtered = active.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (!form.name.trim()) { toast.error("Project name is required"); return; }
-    const project = projectStore.create(form);
-    setShowCreate(false);
-    setForm({ name: "", platform: "YekBun", environment: "Live", authMode: "Secure Mode", modules: ["Chat"] });
-    toast.success("Project created successfully");
-    navigate(`/projects/${project.id}`);
+    setCreating(true);
+    try {
+      const project = await projectStore.create(form);
+      setShowCreate(false);
+      setForm({ name: "", platform: "YekBun", environment: "Live", authMode: "Secure Mode", modules: ["Chat"] });
+      toast.success("Project created successfully");
+      navigate(`/projects/${project.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to create project.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleArchive = async (id: string) => {
+    try {
+      await projectStore.update(id, { archived: true });
+      toast.success("Archived");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to archive project.");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await projectStore.delete(id);
+      toast.success("Deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to delete project.");
+    }
   };
 
   const toggleModule = (mod: string) => {
@@ -76,6 +102,12 @@ export default function ProjectsPage() {
         </Button>
       </div>
 
+      {error && (
+        <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
       {/* Table */}
       <div className="rounded-xl border bg-card overflow-hidden">
         <Table>
@@ -93,7 +125,13 @@ export default function ProjectsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 ? (
+            {loading && projects.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
+                  Loading projects...
+                </TableCell>
+              </TableRow>
+            ) : filtered.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
                   No projects found. Create your first project to get started.
@@ -143,10 +181,10 @@ export default function ProjectsPage() {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => navigate(`/projects/${p.id}`)}>Open Project</DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => { projectStore.update(p.id, { archived: true }); toast.success("Archived"); }}>
+                        <DropdownMenuItem onClick={() => { void handleArchive(p.id); }}>
                           <Archive className="h-3.5 w-3.5 mr-2" /> Archive
                         </DropdownMenuItem>
-                        <DropdownMenuItem className="text-destructive" onClick={() => { projectStore.delete(p.id); toast.success("Deleted"); }}>
+                        <DropdownMenuItem className="text-destructive" onClick={() => { void handleDelete(p.id); }}>
                           <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -207,8 +245,10 @@ export default function ProjectsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button onClick={handleCreate}>Create Project</Button>
+            <Button variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>Cancel</Button>
+            <Button onClick={() => { void handleCreate(); }} disabled={creating}>
+              {creating ? "Creating..." : "Create Project"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

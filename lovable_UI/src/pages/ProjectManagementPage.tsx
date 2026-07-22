@@ -99,9 +99,17 @@ function FieldRow({ label, value, mono, copyLabel, masked: initialMasked, action
 export default function ProjectManagementPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const project = useProject(projectId);
+  const { project, loading } = useProject(projectId);
   const [selectedFeature, setSelectedFeature] = useState<string>("chat");
   const [activeTab, setActiveTab] = useState<"features" | "permissions">("features");
+
+  if (loading && !project) {
+    return (
+      <div className="animate-fade-in flex flex-col items-center justify-center py-24 gap-4">
+        <p className="text-muted-foreground">Loading project...</p>
+      </div>
+    );
+  }
 
   if (!project) {
     return (
@@ -212,7 +220,11 @@ export default function ProjectManagementPage() {
           </h3>
           <FieldRow label="Primary Certificate" value={project.primarySecret} mono masked copyLabel="Primary Secret" action={
             <button
-              onClick={() => { projectStore.rotatePrimarySecret(project.id); toast.success("Primary certificate rotated"); }}
+              onClick={() => {
+                void projectStore.rotatePrimarySecret(project.id)
+                  .then(() => toast.success("Primary certificate rotated"))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to rotate secret."));
+              }}
               className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               title="Rotate"
             >
@@ -226,7 +238,11 @@ export default function ProjectManagementPage() {
               <Key className="h-3 w-3" /> Generate Token
             </Button>
             {!project.secondarySecret && (
-              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => { projectStore.generateSecondarySecret(project.id); toast.success("Secondary certificate generated"); }}>
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => {
+                void projectStore.generateSecondarySecret(project.id)
+                  .then(() => toast.success("Secondary certificate generated"))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to generate secret."));
+              }}>
                 <Plus className="h-3 w-3" /> Add Certificate
               </Button>
             )}
@@ -333,7 +349,10 @@ export default function ProjectManagementPage() {
                   <Switch
                     checked={feature.status === "enabled" || feature.status === "beta"}
                     disabled={feature.status === "coming_soon"}
-                    onCheckedChange={() => projectStore.toggleFeature(project.id, feature.id)}
+                    onCheckedChange={() => {
+                      void projectStore.toggleFeature(project.id, feature.id)
+                        .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to update feature."));
+                    }}
                   />
                 </div>
               </div>
@@ -386,7 +405,10 @@ export default function ProjectManagementPage() {
                 </div>
                 <Switch
                   checked={perm.enabled}
-                  onCheckedChange={() => projectStore.togglePermission(project.id, perm.id)}
+                  onCheckedChange={() => {
+                    void projectStore.togglePermission(project.id, perm.id)
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to update permission."));
+                  }}
                 />
               </div>
             ))}

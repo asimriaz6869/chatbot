@@ -19,7 +19,7 @@ const dailyData = [
 export default function ProjectAnalyticsPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
 
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;

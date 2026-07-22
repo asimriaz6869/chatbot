@@ -1,7 +1,41 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { authApi } from "@/lib/api/auth";
 import { authStorage, type StoredAdmin } from "@/lib/api/authStorage";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, type AdminUser } from "@/lib/api/types";
+import { projectStore } from "@/stores/projectStore";
+
+export type LockScreenPrefs = {
+  enabled: boolean;
+  require_password: boolean;
+  auto_lock: boolean;
+};
+
+export type PrivacyPrefs = {
+  hide_sensitive: boolean;
+  blur_content: boolean;
+};
+
+const defaultLockPrefs: LockScreenPrefs = {
+  enabled: true,
+  require_password: true,
+  auto_lock: true,
+};
+
+const defaultPrivacyPrefs: PrivacyPrefs = {
+  hide_sensitive: false,
+  blur_content: false,
+};
+
+function toStoredAdmin(user: Pick<AdminUser, "id" | "name" | "email" | "role" | "status" | "avatar_url">): StoredAdmin {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    avatar_url: user.avatar_url ?? null,
+  };
+}
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -11,8 +45,16 @@ interface AuthContextType {
   admin: StoredAdmin | null;
   login: (email: string, password: string, remember?: boolean) => Promise<{ ok: true } | { ok: false; message: string }>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
   lockScreen: () => void;
-  unlockScreen: (password: string) => Promise<boolean>;
+  unlockScreen: (password?: string) => Promise<boolean>;
+  updateAdmin: (user: StoredAdmin) => void;
+  sessionTimeoutMinutes: number | null;
+  setSessionTimeoutMinutes: (minutes: number | null) => void;
+  lockScreenPreferences: LockScreenPrefs;
+  setLockScreenPreferences: (prefs: LockScreenPrefs) => void;
+  privacyPreferences: PrivacyPrefs;
+  setPrivacyPreferences: (prefs: PrivacyPrefs) => void;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -23,6 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [admin, setAdmin] = useState<StoredAdmin | null>(() => authStorage.getUser());
+  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState<number | null>(30);
+  const [lockScreenPreferences, setLockScreenPreferences] = useState<LockScreenPrefs>(defaultLockPrefs);
+  const [privacyPreferences, setPrivacyPreferences] = useState<PrivacyPrefs>(defaultPrivacyPrefs);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,8 +82,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { user } = await authApi.me();
         if (cancelled) return;
 
-        const nextAdmin = { id: user.id, name: user.name, email: user.email };
+        const nextAdmin = toStoredAdmin(user);
         setAdmin(nextAdmin);
+        setSessionTimeoutMinutes(user.session_timeout_minutes ?? 30);
+        if (user.lock_screen_preferences) {
+          setLockScreenPreferences({ ...defaultLockPrefs, ...user.lock_screen_preferences });
+        }
+        if (user.privacy_preferences) {
+          setPrivacyPreferences({ ...defaultPrivacyPrefs, ...user.privacy_preferences });
+        }
         setIsAuthenticated(true);
         authStorage.persist({
           token: authStorage.getToken()!,
@@ -68,11 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const data = await authApi.login({ email, password, remember });
-      const nextAdmin = {
-        id: data.user.id,
-        name: data.user.name,
-        email: data.user.email,
-      };
+      const nextAdmin = toStoredAdmin(data.user);
 
       authStorage.persist({
         token: data.token,
@@ -81,6 +129,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
       setAdmin(nextAdmin);
+      setSessionTimeoutMinutes(data.user.session_timeout_minutes ?? 30);
+      if (data.user.lock_screen_preferences) {
+        setLockScreenPreferences({ ...defaultLockPrefs, ...data.user.lock_screen_preferences });
+      }
+      if (data.user.privacy_preferences) {
+        setPrivacyPreferences({ ...defaultPrivacyPrefs, ...data.user.privacy_preferences });
+      }
       setIsAuthenticated(true);
       setIsLocked(false);
 
@@ -105,6 +160,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Always clear local session even if the API call fails.
     } finally {
       authStorage.clear();
+      projectStore.reset();
+      setAdmin(null);
+      setIsAuthenticated(false);
+      setIsLocked(false);
+    }
+  }, []);
+
+  const logoutAll = useCallback(async () => {
+    try {
+      if (authStorage.getToken()) {
+        await authApi.logoutAll();
+      }
+    } catch {
+      // Clear locally anyway.
+    } finally {
+      authStorage.clear();
+      projectStore.reset();
       setAdmin(null);
       setIsAuthenticated(false);
       setIsLocked(false);
@@ -112,11 +184,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const lockScreen = useCallback(() => {
-    setIsLocked(true);
+    setLockScreenPreferences((prefs) => {
+      if (prefs.enabled) {
+        setIsLocked(true);
+      }
+      return prefs;
+    });
   }, []);
 
-  const unlockScreen = useCallback(async (password: string) => {
+  const unlockScreen = useCallback(async (password = "") => {
     if (!admin?.email) return false;
+
+    // Fast unlock when password is not required.
+    if (!lockScreenPreferences.require_password) {
+      setIsLocked(false);
+      return true;
+    }
+
+    if (!password) return false;
 
     try {
       const data = await authApi.login({
@@ -126,27 +211,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         device_name: "LoCoNet Admin Console (unlock)",
       });
 
+      const nextAdmin = toStoredAdmin(data.user);
+
       authStorage.persist({
         token: data.token,
-        user: {
-          id: data.user.id,
-          name: data.user.name,
-          email: data.user.email,
-        },
+        user: nextAdmin,
         expiresAt: data.expires_at,
       });
 
-      setAdmin({
-        id: data.user.id,
-        name: data.user.name,
-        email: data.user.email,
-      });
+      setAdmin(nextAdmin);
+      setSessionTimeoutMinutes(data.user.session_timeout_minutes ?? 30);
+      if (data.user.lock_screen_preferences) {
+        setLockScreenPreferences({ ...defaultLockPrefs, ...data.user.lock_screen_preferences });
+      }
+      if (data.user.privacy_preferences) {
+        setPrivacyPreferences({ ...defaultPrivacyPrefs, ...data.user.privacy_preferences });
+      }
       setIsLocked(false);
       return true;
     } catch {
       return false;
     }
-  }, [admin?.email]);
+  }, [admin?.email, lockScreenPreferences.require_password]);
+
+  const updateAdmin = useCallback((user: StoredAdmin) => {
+    setAdmin(user);
+    const token = authStorage.getToken();
+    if (!token) return;
+    authStorage.persist({
+      token,
+      user,
+      expiresAt: authStorage.getExpiresAt(),
+    });
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -157,10 +254,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       admin,
       login,
       logout,
+      logoutAll,
       lockScreen,
       unlockScreen,
+      updateAdmin,
+      sessionTimeoutMinutes,
+      setSessionTimeoutMinutes,
+      lockScreenPreferences,
+      setLockScreenPreferences,
+      privacyPreferences,
+      setPrivacyPreferences,
     }),
-    [admin, isAuthenticated, isBootstrapping, isLoading, isLocked, lockScreen, login, logout, unlockScreen],
+    [admin, isAuthenticated, isBootstrapping, isLoading, isLocked, lockScreen, lockScreenPreferences, login, logout, logoutAll, privacyPreferences, sessionTimeoutMinutes, unlockScreen, updateAdmin],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

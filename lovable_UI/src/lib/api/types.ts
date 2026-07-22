@@ -16,6 +16,19 @@ export type AdminUser = {
   id: number | string;
   name: string;
   email: string;
+  role?: string;
+  status?: "online" | "away" | "busy" | string;
+  avatar_url?: string | null;
+  session_timeout_minutes?: number | null;
+  lock_screen_preferences?: {
+    enabled: boolean;
+    require_password: boolean;
+    auto_lock: boolean;
+  };
+  privacy_preferences?: {
+    hide_sensitive: boolean;
+    blur_content: boolean;
+  };
   email_verified_at: string | null;
   created_at: string | null;
 };

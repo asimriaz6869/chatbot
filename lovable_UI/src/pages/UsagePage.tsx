@@ -114,7 +114,7 @@ const FEATURES: { value: Feature; label: string }[] = [
 const fmt = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toString();
 
 export default function UsagePage() {
-  const projects = useProjects();
+  const { projects } = useProjects();
   const navigate = useNavigate();
   const activeProjects = projects.filter(p => !p.archived);
   const [selectedProject, setSelectedProject] = useState("all");

@@ -17,6 +17,12 @@ class UserResource extends JsonResource
             'id' => (string) $this->id,
             'name' => $this->name,
             'email' => $this->email,
+            'role' => $this->role ?: 'Administrator',
+            'status' => $this->status ?: 'online',
+            'avatar_url' => $this->avatarUrl(),
+            'session_timeout_minutes' => $this->resolvedSessionTimeoutMinutes(),
+            'lock_screen_preferences' => $this->resolvedLockScreenPreferences(),
+            'privacy_preferences' => $this->resolvedPrivacyPreferences(),
             'email_verified_at' => $this->email_verified_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

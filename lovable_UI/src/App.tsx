@@ -45,17 +45,24 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  const { isAuthenticated, isBootstrapping, isLocked, lockScreen, logout } = useAuth();
+  const { isAuthenticated, isBootstrapping, isLocked, lockScreen, logout, sessionTimeoutMinutes, lockScreenPreferences } = useAuth();
+
+  const logoutAfter = sessionTimeoutMinutes ?? 0;
+  const inactivityEnabled = isAuthenticated && !isLocked && sessionTimeoutMinutes !== null;
 
   const { showWarning, countdown, keepOnline, logoutNow } = useInactivityTimer({
-    lockAfterMinutes: 5,
-    logoutAfterMinutes: 10,
+    lockAfterMinutes: Math.max(1, logoutAfter - 1),
+    logoutAfterMinutes: Math.max(2, logoutAfter),
     warningBeforeLogoutSeconds: 60,
-    onLock: lockScreen,
+    onLock: () => {
+      if (lockScreenPreferences.enabled && lockScreenPreferences.auto_lock) {
+        lockScreen();
+      }
+    },
     onLogout: () => {
       void logout();
     },
-    enabled: isAuthenticated && !isLocked,
+    enabled: inactivityEnabled,
   });
 
   return (

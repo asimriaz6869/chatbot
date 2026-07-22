@@ -21,7 +21,7 @@ const mediaIcon = (type: string, size = "h-5 w-5") => {
 export default function ProjectMediaPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");

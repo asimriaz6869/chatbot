@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\LoginHistoryService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        private readonly LoginHistoryService $loginHistory,
+    ) {}
+
     /**
      * Authenticate an admin and issue a Sanctum API token.
      */
@@ -23,12 +28,18 @@ class AuthController extends Controller
     {
         $this->ensureIsNotRateLimited($request);
 
+        $email = Str::lower($request->string('email')->toString());
+
         $user = User::query()
-            ->where('email', Str::lower($request->string('email')->toString()))
+            ->where('email', $email)
             ->first();
 
         if (! $user || ! Hash::check($request->string('password')->toString(), $user->password)) {
             RateLimiter::hit($this->throttleKey($request), 60);
+
+            if ($user) {
+                $this->loginHistory->record($request, 'failed', $user, $email);
+            }
 
             throw ValidationException::withMessages([
                 'email' => ['These credentials do not match our records.'],
@@ -48,11 +59,24 @@ class AuthController extends Controller
 
         $expiresAt = $remember ? now()->addDays(30) : now()->addHours(12);
 
-        $token = $user->createToken(
+        $newToken = $user->createToken(
             $deviceName,
             ['*'],
             $expiresAt,
-        )->plainTextToken;
+        );
+
+        $deviceLabel = $this->loginHistory->resolveDeviceLabel($request);
+        $ip = $request->ip() ?: 'unknown';
+
+        $newToken->accessToken->forceFill([
+            'device' => $deviceLabel,
+            'ip_address' => $ip,
+            'location' => $this->resolveLocation($ip),
+        ])->save();
+
+        $token = $newToken->plainTextToken;
+
+        $this->loginHistory->record($request, 'success', $user, $email);
 
         return ApiResponse::success([
             'token' => $token,
@@ -119,5 +143,18 @@ class AuthController extends Controller
         $agent = Str::limit((string) $request->userAgent(), 80, '');
 
         return $agent !== '' ? $agent : 'admin-console';
+    }
+
+    private function resolveLocation(string $ip): string
+    {
+        if ($ip === '' || $ip === '127.0.0.1' || $ip === '::1' || $ip === 'unknown') {
+            return 'Localhost';
+        }
+
+        if (str_starts_with($ip, '192.168.') || str_starts_with($ip, '10.') || preg_match('/^172\.(1[6-9]|2\d|3[0-1])\./', $ip)) {
+            return 'Local network';
+        }
+
+        return 'IP '.$ip;
     }
 }

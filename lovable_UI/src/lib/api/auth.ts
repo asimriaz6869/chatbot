@@ -24,4 +24,10 @@ export const authApi = {
       method: "POST",
     });
   },
+
+  logoutAll() {
+    return apiRequest<null>("/auth/logout-all", {
+      method: "POST",
+    });
+  },
 };

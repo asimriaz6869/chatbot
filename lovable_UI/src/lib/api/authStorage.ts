@@ -6,6 +6,9 @@ export type StoredAdmin = {
   id: number | string;
   name: string;
   email: string;
+  role?: string;
+  status?: string;
+  avatar_url?: string | null;
 };
 
 export const authStorage = {

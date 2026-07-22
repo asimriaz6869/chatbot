@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { BLOCKED_USERS, filterByProject } from "@/stores/mockData";
 import { useProjects } from "@/hooks/useProjectStore";
+import { useAuth } from "@/contexts/AuthContext";
+import { maskEmail } from "@/lib/privacy";
 import { ArrowLeft, Search, ShieldBan, Unlock, MoreHorizontal, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,10 +15,12 @@ import { toast } from "sonner";
 export default function ProjectBlockedUsersPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const projects = useProjects();
+  const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
+  const { privacyPreferences } = useAuth();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<typeof BLOCKED_USERS[0] | null>(null);
+  const hideSensitive = privacyPreferences.hide_sensitive;
 
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
@@ -62,7 +66,9 @@ export default function ProjectBlockedUsersPage() {
                     </div>
                     <div>
                       <div className="text-sm font-semibold">{b.name}</div>
-                      <div className="text-xs text-muted-foreground">{b.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {hideSensitive ? maskEmail(b.email) : b.email}
+                      </div>
                     </div>
                   </div>
                 </TableCell>
@@ -97,7 +103,7 @@ export default function ProjectBlockedUsersPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div><span className="text-muted-foreground text-xs">Name</span><div className="font-medium">{selected.name}</div></div>
-                  <div><span className="text-muted-foreground text-xs">Email</span><div className="font-medium">{selected.email}</div></div>
+                  <div><span className="text-muted-foreground text-xs">Email</span><div className="font-medium">{hideSensitive ? maskEmail(selected.email) : selected.email}</div></div>
                   <div><span className="text-muted-foreground text-xs">Reason</span><div className="font-medium">{selected.reason}</div></div>
                   <div><span className="text-muted-foreground text-xs">Duration</span><div className="font-medium">{selected.duration}</div></div>
                   <div><span className="text-muted-foreground text-xs">Blocked At</span><div className="font-medium">{selected.blockedAt}</div></div>

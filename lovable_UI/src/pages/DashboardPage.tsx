@@ -30,7 +30,7 @@ const reportStatusVariant = (s: string) => {
 };
 
 export default function DashboardPage() {
-  const projects = useProjects();
+  const { projects } = useProjects();
   const navigate = useNavigate();
   const activeProjects = projects.filter(p => !p.archived);
   const [selectedProject, setSelectedProject] = useState("all");
