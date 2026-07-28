@@ -1,6 +1,14 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { REPORTS, MEDIA, CONVERSATIONS, filterByProject, getUserById, getConversationById, getMessagesForConversation } from "@/stores/mockData";
+import { projectDataApi } from "@/lib/api/projectData";
+import {
+  toMockConversation,
+  toMockMedia,
+  toMockMessage,
+  toMockReport,
+  toMockUser,
+} from "@/lib/api/projectDataMappers";
+import type { MockConversation, MockMedia, MockMessage, MockReport, MockUser } from "@/stores/mockData";
 import { useProjects } from "@/hooks/useProjectStore";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskEmail } from "@/lib/privacy";
@@ -68,21 +76,7 @@ function formatTime(ts: string) {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function getDirectTitle(participants: string[]) {
-  if (participants.length !== 2) return null;
-  const a = getUserById(participants[0]);
-  const b = getUserById(participants[1]);
-  if (!a || !b) return null;
-  return `${a.name} ↔ ${b.name}`;
-}
-
-const REPORT_EVIDENCE: Record<string, { type: "image" | "voice" | "video" | "document"; name: string; size: string }[]> = {
-  r1: [{ type: "image", name: "spam_screenshot_1.png", size: "1.2 MB" }, { type: "image", name: "spam_screenshot_2.png", size: "890 KB" }],
-  r2: [{ type: "image", name: "profile_pic_evidence.png", size: "2.1 MB" }],
-  r3: [{ type: "image", name: "dm_screenshot.png", size: "1.5 MB" }, { type: "image", name: "dm_screenshot_2.png", size: "1.8 MB" }, { type: "document", name: "harassment_log.pdf", size: "340 KB" }],
-  r4: [{ type: "image", name: "bot_message_log.png", size: "950 KB" }],
-  r5: [{ type: "image", name: "fake_admin_profile.png", size: "1.1 MB" }, { type: "image", name: "impersonation_proof.png", size: "780 KB" }],
-};
+const REPORT_EVIDENCE: Record<string, { type: "image" | "voice" | "video" | "document"; name: string; size: string }[]> = {};
 
 export default function ProjectReportsPage() {
   const { projectId } = useParams();
@@ -92,28 +86,88 @@ export default function ProjectReportsPage() {
   const { privacyPreferences } = useAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [selectedReport, setSelectedReport] = useState<typeof REPORTS[0] | null>(null);
+  const [selectedReport, setSelectedReport] = useState<MockReport | null>(null);
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"summary" | "evidence" | "chat" | "actions">("summary");
+  const [allReports, setAllReports] = useState<MockReport[]>([]);
+  const [users, setUsers] = useState<MockUser[]>([]);
+  const [conversations, setConversations] = useState<MockConversation[]>([]);
+  const [media, setMedia] = useState<MockMedia[]>([]);
+  const [chatMessages, setChatMessages] = useState<MockMessage[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const hideSensitive = privacyPreferences.hide_sensitive;
   const blurContent = privacyPreferences.blur_content;
 
-  if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
+  useEffect(() => {
+    if (!projectId || !project) return;
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const [reportsRes, usersRes, convosRes, mediaRes] = await Promise.all([
+          projectDataApi.reports(projectId),
+          projectDataApi.users(projectId),
+          projectDataApi.conversations(projectId),
+          projectDataApi.media(projectId),
+        ]);
+        if (cancelled) return;
+        setAllReports(reportsRes.items.map((r) => toMockReport(r, project.name)));
+        setUsers(usersRes.items.map((u) => toMockUser(u, project.name)));
+        setConversations(convosRes.items.map((c) => toMockConversation(c, project.name)));
+        setMedia(mediaRes.items.map((m) => toMockMedia(m, project.name)));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [projectId, project]);
 
-  let reports = filterByProject(REPORTS, project.name);
+  useEffect(() => {
+    if (!projectId || !selectedReport?.conversationId) {
+      setChatMessages([]);
+      return;
+    }
+    let cancelled = false;
+    void projectDataApi.messages(projectId, selectedReport.conversationId).then((res) => {
+      if (!cancelled) setChatMessages(res.items.map(toMockMessage));
+    }).catch(() => {
+      if (!cancelled) setChatMessages([]);
+    });
+    return () => { cancelled = true; };
+  }, [projectId, selectedReport?.conversationId]);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, MockUser>();
+    users.forEach((u) => map.set(u.id, u));
+    return map;
+  }, [users]);
+
+  const getUserById = (id: string) => usersById.get(id);
+  const getConversationById = (id: string) => conversations.find((c) => c.id === id);
+  const getDirectTitle = (participants: string[]) => {
+    if (participants.length !== 2) return null;
+    const a = getUserById(participants[0]);
+    const b = getUserById(participants[1]);
+    if (!a || !b) return null;
+    return `${a.name} ↔ ${b.name}`;
+  };
+
+  if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
+  if (loading) return <div className="py-24 text-center text-muted-foreground">Loading reports...</div>;
+
+  let reports = allReports;
   if (search) reports = reports.filter(r => `${r.content} ${r.reporter} ${r.reportedUser}`.toLowerCase().includes(search.toLowerCase()));
   if (statusFilter !== "all") reports = reports.filter(r => r.status === statusFilter);
 
   // ── Report detail data ──
   const report = selectedReport;
   const conversation = report?.conversationId ? getConversationById(report.conversationId) : undefined;
-  const chatMessages = report?.conversationId ? getMessagesForConversation(report.conversationId) : [];
   const reportedMsg = report?.reportedMessageId ? chatMessages.find(m => m.id === report.reportedMessageId) : undefined;
   const participants = conversation ? conversation.participants.map(id => getUserById(id)).filter(Boolean) : [];
   const convoTitle = conversation ? (conversation.type === "direct" ? getDirectTitle(conversation.participants) || conversation.title : conversation.title) : "—";
   const evidence = report ? (REPORT_EVIDENCE[report.id] || []) : [];
-  const convoMedia = conversation ? MEDIA.filter(m => m.conversationId === conversation.id) : [];
+  const convoMedia = conversation ? media.filter(m => m.conversationId === conversation.id) : [];
 
   const galleryItems: GalleryItem[] = evidence.map((e, i) => ({
     id: i, type: e.type, sender: report?.reporter || "", time: report?.time || "",

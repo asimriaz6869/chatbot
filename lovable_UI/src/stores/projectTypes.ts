@@ -25,7 +25,7 @@ export interface Project {
   apiBaseUrl: string;
   socketUrl: string;
   tokenEndpoint: string;
-  webhookUrl?: string;
+  webhookUrl?: string | null;
   allowedOrigins: string[];
   modules: string[];
   features: ProjectFeature[];

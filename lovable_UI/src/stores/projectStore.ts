@@ -92,7 +92,7 @@ export const projectStore = {
     if (patch.platformType !== undefined) payload.platform_type = patch.platformType;
     if (patch.environment !== undefined) payload.environment = patch.environment;
     if (patch.authMode !== undefined) payload.auth_mode = patch.authMode;
-    if (patch.webhookUrl !== undefined) payload.webhook_url = patch.webhookUrl;
+    if (patch.webhookUrl !== undefined) payload.webhook_url = patch.webhookUrl ?? null;
     if (patch.allowedOrigins !== undefined) payload.allowed_origins = patch.allowedOrigins;
     if (patch.modules !== undefined) payload.modules = patch.modules;
     if (patch.archived !== undefined) payload.archived = patch.archived;
@@ -130,6 +130,11 @@ export const projectStore = {
     const mapped = mapApiProject(project);
     replaceProject(mapped);
     return mapped;
+  },
+
+  async generateTempToken(projectId: string): Promise<{ token: string; expiresAt: string }> {
+    const data = await projectsApi.generateTempToken(projectId);
+    return { token: data.token, expiresAt: data.expires_at };
   },
 
   async updateAllowedOrigins(projectId: string, origins: string[]): Promise<Project> {

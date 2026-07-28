@@ -1,7 +1,8 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { REALTIME_EVENTS, filterByProject } from "@/stores/mockData";
+import { projectDataApi, type ApiRealtimeEvent } from "@/lib/api/projectData";
+import { useAsyncList } from "@/hooks/useAsyncList";
 import { useProjects } from "@/hooks/useProjectStore";
-import { ArrowLeft, Radio, Activity, Wifi, WifiOff, Zap } from "lucide-react";
+import { ArrowLeft, Radio, Activity, Wifi, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/ui-shared";
 
@@ -11,9 +12,16 @@ export default function ProjectRealtimePage() {
   const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
 
-  if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
+  const { items: events, loading } = useAsyncList<ApiRealtimeEvent>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.realtimeEvents(projectId);
+      return items;
+    },
+    [projectId],
+  );
 
-  const events = filterByProject(REALTIME_EVENTS, project.name);
+  if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
   return (
     <div className="animate-fade-in space-y-6">
@@ -25,7 +33,6 @@ export default function ProjectRealtimePage() {
         <h1 className="text-lg font-bold">Realtime Status</h1>
       </div>
 
-      {/* Connection status cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "WebSocket", status: "Connected", icon: Wifi, color: "text-success", bg: "bg-success/10" },
@@ -47,7 +54,6 @@ export default function ProjectRealtimePage() {
         ))}
       </div>
 
-      {/* Live activity feed */}
       <SectionCard
         title="Live Activity Feed"
         action={
@@ -58,7 +64,9 @@ export default function ProjectRealtimePage() {
         }
       >
         <div className="divide-y">
-          {events.length === 0 ? (
+          {loading ? (
+            <div className="px-5 py-12 text-center text-sm text-muted-foreground">Loading events...</div>
+          ) : events.length === 0 ? (
             <div className="px-5 py-12 text-center text-sm text-muted-foreground">No events for this project</div>
           ) : events.map(e => (
             <div key={e.id} className="px-5 py-3 flex items-center gap-3 hover:bg-secondary/40 transition-all">
@@ -72,7 +80,6 @@ export default function ProjectRealtimePage() {
         </div>
       </SectionCard>
 
-      {/* System health */}
       <SectionCard title="System Health">
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-x">
           {[

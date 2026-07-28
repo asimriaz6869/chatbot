@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { BLOCKED_USERS, filterByProject } from "@/stores/mockData";
+import { projectDataApi, type ApiProjectBlockedUser } from "@/lib/api/projectData";
+import { useAsyncList } from "@/hooks/useAsyncList";
 import { useProjects } from "@/hooks/useProjectStore";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskEmail } from "@/lib/privacy";
-import { ArrowLeft, Search, ShieldBan, Unlock, MoreHorizontal, Eye } from "lucide-react";
+import { ArrowLeft, Search, ShieldBan, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 export default function ProjectBlockedUsersPage() {
@@ -19,12 +19,21 @@ export default function ProjectBlockedUsersPage() {
   const project = projects.find(p => p.id === projectId);
   const { privacyPreferences } = useAuth();
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<typeof BLOCKED_USERS[0] | null>(null);
+  const [selected, setSelected] = useState<ApiProjectBlockedUser | null>(null);
   const hideSensitive = privacyPreferences.hide_sensitive;
+
+  const { items: allBlocked, loading, error } = useAsyncList<ApiProjectBlockedUser>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.blockedUsers(projectId);
+      return items;
+    },
+    [projectId],
+  );
 
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
-  let blocked = filterByProject(BLOCKED_USERS, project.name);
+  let blocked = allBlocked;
   if (search) blocked = blocked.filter(b => b.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
@@ -42,6 +51,8 @@ export default function ProjectBlockedUsersPage() {
         <Input placeholder="Search blocked users..." value={search} onChange={e => setSearch(e.target.value)} className="pl-10 h-10" />
       </div>
 
+      {error && <div className="text-sm text-destructive">{error}</div>}
+
       <div className="rounded-xl border bg-card overflow-hidden">
         <Table>
           <TableHeader>
@@ -55,7 +66,9 @@ export default function ProjectBlockedUsersPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {blocked.length === 0 ? (
+            {loading ? (
+              <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">Loading...</TableCell></TableRow>
+            ) : blocked.length === 0 ? (
               <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">No blocked users</TableCell></TableRow>
             ) : blocked.map(b => (
               <TableRow key={b.id} className="cursor-pointer hover:bg-secondary/40" onClick={() => setSelected(b)}>
@@ -78,8 +91,8 @@ export default function ProjectBlockedUsersPage() {
                     {b.duration}
                   </span>
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">{b.blockedAt}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{b.blockedBy}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{b.blocked_at}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{b.blocked_by}</TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
                     <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-primary" onClick={() => toast.success(`${b.name} unblocked`)}>
@@ -106,8 +119,8 @@ export default function ProjectBlockedUsersPage() {
                   <div><span className="text-muted-foreground text-xs">Email</span><div className="font-medium">{hideSensitive ? maskEmail(selected.email) : selected.email}</div></div>
                   <div><span className="text-muted-foreground text-xs">Reason</span><div className="font-medium">{selected.reason}</div></div>
                   <div><span className="text-muted-foreground text-xs">Duration</span><div className="font-medium">{selected.duration}</div></div>
-                  <div><span className="text-muted-foreground text-xs">Blocked At</span><div className="font-medium">{selected.blockedAt}</div></div>
-                  <div><span className="text-muted-foreground text-xs">Blocked By</span><div className="font-medium">{selected.blockedBy}</div></div>
+                  <div><span className="text-muted-foreground text-xs">Blocked At</span><div className="font-medium">{selected.blocked_at}</div></div>
+                  <div><span className="text-muted-foreground text-xs">Blocked By</span><div className="font-medium">{selected.blocked_by}</div></div>
                 </div>
                 <div className="flex gap-2 pt-2">
                   <Button className="gap-1.5 flex-1" onClick={() => { toast.success(`${selected.name} unblocked`); setSelected(null); }}>

@@ -26,6 +26,7 @@ use MongoDB\Laravel\Eloquent\Model;
     'permissions',
     'archived',
     'status',
+    'temp_tokens',
 ])]
 class Project extends Model
 {
@@ -43,6 +44,7 @@ class Project extends Model
             'modules' => 'array',
             'features' => 'array',
             'permissions' => 'array',
+            'temp_tokens' => 'array',
             'archived' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',

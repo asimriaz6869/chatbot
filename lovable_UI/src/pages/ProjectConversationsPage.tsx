@@ -1,11 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { CONVERSATIONS, MEDIA, REPORTS, filterByProject, getUserById } from "@/stores/mockData";
+import {
+  projectDataApi,
+  type ApiProjectConversation,
+  type ApiProjectMedia,
+  type ApiProjectMember,
+  type ApiProjectReport,
+} from "@/lib/api/projectData";
+import { useAsyncList } from "@/hooks/useAsyncList";
 import { useProjects } from "@/hooks/useProjectStore";
 import {
-  Search, ArrowLeft, MessageSquare, Circle, Users, FileImage, Flag,
-  AlertTriangle, MoreHorizontal, Eye, Shield, Archive, Image as ImageIcon,
-  Video, FileAudio, FileText,
+  Search, ArrowLeft, MessageSquare, Circle, Users, Flag,
+  AlertTriangle, MoreHorizontal, Eye, Archive, Image as ImageIcon,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -18,14 +24,6 @@ import { toast } from "sonner";
 const TYPE_FILTERS = ["all", "direct", "group", "support"] as const;
 const STATUS_FILTERS = ["all", "active", "flagged", "idle", "closed"] as const;
 
-function getDirectTitle(participants: string[]) {
-  if (participants.length !== 2) return null;
-  const a = getUserById(participants[0]);
-  const b = getUserById(participants[1]);
-  if (!a || !b) return null;
-  return `${a.name} ↔ ${b.name}`;
-}
-
 export default function ProjectConversationsPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -35,29 +33,69 @@ export default function ProjectConversationsPage() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
+  const { items: users } = useAsyncList<ApiProjectMember>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.users(projectId);
+      return items;
+    },
+    [projectId],
+  );
+
+  const { items: conversations, loading } = useAsyncList<ApiProjectConversation>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.conversations(projectId);
+      return items;
+    },
+    [projectId],
+  );
+
+  const { items: media } = useAsyncList<ApiProjectMedia>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.media(projectId);
+      return items;
+    },
+    [projectId],
+  );
+
+  const { items: reports } = useAsyncList<ApiProjectReport>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.reports(projectId);
+      return items;
+    },
+    [projectId],
+  );
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, ApiProjectMember>();
+    users.forEach((u) => map.set(u.id, u));
+    return map;
+  }, [users]);
+
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
-  let convos = filterByProject(CONVERSATIONS, project.name);
-  if (search) convos = convos.filter(c => {
-    const directTitle = c.type === "direct" ? getDirectTitle(c.participants) : null;
-    const searchable = `${c.title} ${directTitle || ""} ${c.lastMsg}`.toLowerCase();
-    return searchable.includes(search.toLowerCase());
-  });
-  if (typeFilter !== "all") convos = convos.filter(c => c.type === typeFilter);
+  let convos = conversations;
+  if (search) {
+    convos = convos.filter((c) => {
+      const parts = c.participants.map((id) => usersById.get(id)?.name || "").join(" ");
+      return `${c.title} ${parts} ${c.last_msg}`.toLowerCase().includes(search.toLowerCase());
+    });
+  }
+  if (typeFilter !== "all") convos = convos.filter((c) => c.type === typeFilter);
   if (statusFilter !== "all") {
     if (statusFilter === "flagged") {
-      convos = convos.filter(c => {
-        const reports = REPORTS.filter(r => r.project === project.name);
-        return reports.length > 0 || c.status === "active";
-      });
+      const flaggedIds = new Set(reports.map((r) => r.conversation_id).filter(Boolean));
+      convos = convos.filter((c) => flaggedIds.has(c.id) || c.status === "active");
     } else {
-      convos = convos.filter(c => c.status === statusFilter);
+      convos = convos.filter((c) => c.status === statusFilter);
     }
   }
 
   return (
     <div className="animate-fade-in space-y-5">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => navigate(`/projects/${projectId}`)}>
@@ -70,7 +108,6 @@ export default function ProjectConversationsPage() {
         </div>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -90,12 +127,12 @@ export default function ProjectConversationsPage() {
         </div>
       </div>
 
-      {/* Conversation Cards */}
-      {convos.length === 0 ? (
+      {loading ? (
+        <div className="rounded-xl border bg-card p-12 text-center text-muted-foreground text-sm">Loading conversations...</div>
+      ) : convos.length === 0 ? (
         <div className="rounded-xl border bg-card p-12 text-center text-muted-foreground text-sm">No conversations found</div>
       ) : (
         <div className="rounded-xl border bg-card overflow-hidden divide-y">
-          {/* Table header */}
           <div className="grid grid-cols-[2fr_0.7fr_0.6fr_0.5fr_1.5fr_0.5fr_0.5fr_0.6fr_auto] gap-3 px-4 py-2.5 bg-secondary/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
             <span>Conversation</span>
             <span>Type</span>
@@ -109,15 +146,14 @@ export default function ProjectConversationsPage() {
           </div>
 
           {convos.map(c => {
-            const directTitle = c.type === "direct" ? getDirectTitle(c.participants) : null;
-            const displayTitle = directTitle || c.title;
-            const convoMedia = MEDIA.filter(m => m.conversationId === c.id);
-            const convoReports = REPORTS.filter(r => r.conversationId === c.id);
-            const pendingReports = convoReports.filter(r => r.status === "pending").length;
-            const hasReports = convoReports.length > 0;
-            const hasMedia = convoMedia.length > 0;
-            const participantUsers = c.participants.map(id => getUserById(id)).filter(Boolean);
-            const onlineCount = participantUsers.filter(u => u?.status === "online").length;
+            const participantUsers = c.participants.map((id) => usersById.get(id)).filter(Boolean) as ApiProjectMember[];
+            const displayTitle = c.type === "direct" && participantUsers.length === 2
+              ? `${participantUsers[0].name} ↔ ${participantUsers[1].name}`
+              : c.title;
+            const convoMedia = media.filter((m) => m.conversation_id === c.id);
+            const convoReports = reports.filter((r) => r.conversation_id === c.id);
+            const pendingReports = convoReports.filter((r) => r.status === "pending").length;
+            const onlineCount = participantUsers.filter((u) => u.status === "online").length;
 
             return (
               <div
@@ -125,7 +161,6 @@ export default function ProjectConversationsPage() {
                 className="grid grid-cols-[2fr_0.7fr_0.6fr_0.5fr_1.5fr_0.5fr_0.5fr_0.6fr_auto] gap-3 px-4 py-3 items-center hover:bg-secondary/20 cursor-pointer transition-colors group"
                 onClick={() => navigate(`/projects/${projectId}/conversations/${c.id}`)}
               >
-                {/* Conversation */}
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="relative">
                     <div className={cn(
@@ -145,64 +180,40 @@ export default function ProjectConversationsPage() {
                         <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground">{c.unread}</span>
                       )}
                     </div>
-                    {/* Show participant names */}
                     <div className="text-[11px] text-muted-foreground truncate">
-                      {c.type === "direct" ? (
-                        participantUsers.slice(0, 2).map(u => u?.name).filter(Boolean).join(" & ")
-                      ) : (
-                        <>
-                          {participantUsers.slice(0, 3).map(u => u?.name?.split(" ")[0]).filter(Boolean).join(", ")}
-                          {c.participantCount > 3 && ` +${c.participantCount - 3}`}
-                        </>
-                      )}
+                      {participantUsers.slice(0, 3).map((u) => u.name.split(" ")[0]).join(", ")}
+                      {c.participant_count > 3 && ` +${c.participant_count - 3}`}
                     </div>
                   </div>
                 </div>
 
-                {/* Type */}
                 <div>
                   <span className={cn(
                     "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider",
-                    c.type === "direct" ? "bg-primary/10 text-primary" : c.type === "support" ? "bg-warning/10 text-warning" : c.type === "group" ? "bg-accent text-accent-foreground" : "bg-secondary text-muted-foreground"
+                    c.type === "direct" ? "bg-primary/10 text-primary" : c.type === "support" ? "bg-warning/10 text-warning" : "bg-accent text-accent-foreground"
                   )}>{c.type}</span>
                 </div>
 
-                {/* Status */}
                 <div className="flex items-center gap-1.5">
                   <Circle className={cn("h-2 w-2 fill-current", c.status === "active" ? "text-success" : c.status === "idle" ? "text-warning" : "text-muted-foreground/40")} />
                   <span className="text-xs capitalize text-muted-foreground">{c.status}</span>
                 </div>
 
-                {/* Participants */}
                 <div className="flex items-center gap-1.5">
                   <div className="flex -space-x-1.5">
-                    {participantUsers.slice(0, 3).map((u) => u && (
-                      <div key={u.id} className="relative">
-                        <div className="h-6 w-6 rounded-full bg-secondary border-2 border-card flex items-center justify-center text-[9px] font-bold text-muted-foreground" title={u.name}>
-                          {u.avatar}
-                        </div>
-                        {u.status === "online" && (
-                          <span className="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-success border border-card" />
-                        )}
+                    {participantUsers.slice(0, 3).map((u) => (
+                      <div key={u.id} className="h-6 w-6 rounded-full bg-secondary border-2 border-card flex items-center justify-center text-[9px] font-bold text-muted-foreground" title={u.name}>
+                        {u.avatar}
                       </div>
                     ))}
-                    {c.participantCount > 3 && (
-                      <div className="h-6 w-6 rounded-full bg-secondary border-2 border-card flex items-center justify-center text-[9px] font-medium text-muted-foreground">
-                        +{c.participantCount - 3}
-                      </div>
-                    )}
                   </div>
-                  {onlineCount > 0 && (
-                    <span className="text-[9px] text-success font-medium">{onlineCount} on</span>
-                  )}
+                  {onlineCount > 0 && <span className="text-[9px] text-success font-medium">{onlineCount} on</span>}
                 </div>
 
-                {/* Last Message */}
-                <div className="text-xs text-muted-foreground truncate">{c.lastMsg}</div>
+                <div className="text-xs text-muted-foreground truncate">{c.last_msg}</div>
 
-                {/* Reports */}
                 <div>
-                  {hasReports ? (
+                  {convoReports.length > 0 ? (
                     <span className="flex items-center gap-1 text-[10px] font-bold text-destructive">
                       <AlertTriangle className="h-3 w-3" /> {pendingReports > 0 ? pendingReports : convoReports.length}
                     </span>
@@ -211,9 +222,8 @@ export default function ProjectConversationsPage() {
                   )}
                 </div>
 
-                {/* Media */}
                 <div>
-                  {hasMedia ? (
+                  {convoMedia.length > 0 ? (
                     <span className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
                       <ImageIcon className="h-3 w-3" /> {convoMedia.length}
                     </span>
@@ -222,10 +232,8 @@ export default function ProjectConversationsPage() {
                   )}
                 </div>
 
-                {/* Updated */}
                 <div className="text-[11px] text-muted-foreground">{c.time}</div>
 
-                {/* Actions */}
                 <div onClick={e => e.stopPropagation()}>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>

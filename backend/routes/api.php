@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\ProjectController;
+use App\Http\Controllers\Api\V1\ProjectDataController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -44,5 +45,15 @@ Route::prefix('v1')->group(function (): void {
         Route::post('projects/{projectId}/permissions/{permissionId}/toggle', [ProjectController::class, 'togglePermission']);
         Route::post('projects/{projectId}/rotate-primary-secret', [ProjectController::class, 'rotatePrimarySecret']);
         Route::post('projects/{projectId}/generate-secondary-secret', [ProjectController::class, 'generateSecondarySecret']);
+        Route::post('projects/{projectId}/temp-token', [ProjectController::class, 'generateTempToken']);
+
+        Route::get('projects/{projectId}/users', [ProjectDataController::class, 'users']);
+        Route::get('projects/{projectId}/conversations', [ProjectDataController::class, 'conversations']);
+        Route::get('projects/{projectId}/conversations/{conversationId}', [ProjectDataController::class, 'showConversation']);
+        Route::get('projects/{projectId}/conversations/{conversationId}/messages', [ProjectDataController::class, 'messages']);
+        Route::get('projects/{projectId}/media', [ProjectDataController::class, 'media']);
+        Route::get('projects/{projectId}/reports', [ProjectDataController::class, 'reports']);
+        Route::get('projects/{projectId}/blocked-users', [ProjectDataController::class, 'blockedUsers']);
+        Route::get('projects/{projectId}/realtime-events', [ProjectDataController::class, 'realtimeEvents']);
     });
 });

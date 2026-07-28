@@ -1,5 +1,13 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { getConversationById, getMessagesForConversation, getUserById, MEDIA, REPORTS } from "@/stores/mockData";
+import { projectDataApi } from "@/lib/api/projectData";
+import {
+  toMockConversation,
+  toMockMedia,
+  toMockMessage,
+  toMockReport,
+  toMockUser,
+} from "@/lib/api/projectDataMappers";
+import type { MockConversation, MockMedia, MockMessage, MockReport, MockUser } from "@/stores/mockData";
 import { useProjects } from "@/hooks/useProjectStore";
 import {
   ArrowLeft, MessageSquare, MoreHorizontal, Circle, FileImage, FileAudio,
@@ -9,7 +17,7 @@ import {
   ExternalLink, Search as SearchIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -42,23 +50,24 @@ function formatDate(ts: string) {
   return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 }
 
-function getDirectTitle(participants: string[]) {
+function getDirectTitle(participants: string[], usersById: Map<string, MockUser>) {
   if (participants.length !== 2) return null;
-  const a = getUserById(participants[0]);
-  const b = getUserById(participants[1]);
+  const a = usersById.get(participants[0]);
+  const b = usersById.get(participants[1]);
   if (!a || !b) return null;
   return `${a.name} ↔ ${b.name}`;
 }
 
-const FLAGGED_MSG_IDS = new Set(["msg3", "msg14"]);
-
-// Build report-to-message mapping dynamically from actual REPORTS data
-function buildMsgReports(conversationId: string): Record<string, { reason: string; reporter: string; reporterName: string; reportedUser: string; status: string; time: string; reportId: string }> {
+function buildMsgReports(
+  conversationId: string,
+  reports: MockReport[],
+  usersById: Map<string, MockUser>,
+): Record<string, { reason: string; reporter: string; reporterName: string; reportedUser: string; status: string; time: string; reportId: string }> {
   const result: Record<string, { reason: string; reporter: string; reporterName: string; reportedUser: string; status: string; time: string; reportId: string }> = {};
-  REPORTS.forEach(r => {
+  reports.forEach(r => {
     if (r.conversationId === conversationId && r.reportedMessageId) {
-      const reporter = getUserById(r.reporterId);
-      const reported = getUserById(r.reportedUserId);
+      const reporter = usersById.get(r.reporterId);
+      const reported = usersById.get(r.reportedUserId);
       result[r.reportedMessageId] = {
         reason: r.description,
         reporter: reporter?.name || r.reporter,
@@ -80,21 +89,72 @@ export default function ConversationDetailPage() {
   const navigate = useNavigate();
   const { projects } = useProjects();
   const project = projects.find(p => p.id === projectId);
-  const conversation = conversationId ? getConversationById(conversationId) : undefined;
-  const messages = conversationId ? getMessagesForConversation(conversationId) : [];
+
+  const [conversation, setConversation] = useState<MockConversation | null>(null);
+  const [messages, setMessages] = useState<MockMessage[]>([]);
+  const [users, setUsers] = useState<MockUser[]>([]);
+  const [allMedia, setAllMedia] = useState<MockMedia[]>([]);
+  const [allReports, setAllReports] = useState<MockReport[]>([]);
+  const [loading, setLoading] = useState(true);
+
   const [activeTab, setActiveTab] = useState<TabKey>("messages");
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [deletedMsgs, setDeletedMsgs] = useState<Set<string>>(new Set());
-  const [flaggedMsgs, setFlaggedMsgs] = useState<Set<string>>(new Set(FLAGGED_MSG_IDS));
+  const [flaggedMsgs, setFlaggedMsgs] = useState<Set<string>>(new Set());
   const [mediaFilter, setMediaFilter] = useState<string>("all");
   const [resolvedReports, setResolvedReports] = useState<Set<string>>(new Set());
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!projectId || !conversationId || !project) return;
+    let cancelled = false;
+    setLoading(true);
+
+    void (async () => {
+      try {
+        const [convoRes, msgRes, usersRes, mediaRes, reportsRes] = await Promise.all([
+          projectDataApi.conversation(projectId, conversationId),
+          projectDataApi.messages(projectId, conversationId),
+          projectDataApi.users(projectId),
+          projectDataApi.media(projectId),
+          projectDataApi.reports(projectId),
+        ]);
+        if (cancelled) return;
+        setConversation(toMockConversation(convoRes.conversation, project.name));
+        setMessages(msgRes.items.map(toMockMessage));
+        setUsers(usersRes.items.map((u) => toMockUser(u, project.name)));
+        setAllMedia(mediaRes.items.map((m) => toMockMedia(m, project.name)));
+        setAllReports(reportsRes.items.map((r) => toMockReport(r, project.name)));
+      } catch {
+        if (!cancelled) {
+          setConversation(null);
+          setMessages([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, conversationId, project]);
 
   useEffect(() => {
     if (activeTab === "messages") {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [activeTab, messages.length]);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, MockUser>();
+    users.forEach((u) => map.set(u.id, u));
+    return map;
+  }, [users]);
+
+  if (loading) {
+    return <div className="py-24 text-center text-muted-foreground">Loading conversation...</div>;
+  }
 
   if (!project || !conversation) {
     return (
@@ -105,11 +165,12 @@ export default function ConversationDetailPage() {
     );
   }
 
-  const participants = conversation.participants.map(id => getUserById(id)).filter(Boolean);
-  const conversationMedia = MEDIA.filter(m => m.conversationId === conversationId);
-  const conversationReports = REPORTS.filter(r => r.conversationId === conversationId);
-  const directTitle = conversation.type === "direct" ? getDirectTitle(conversation.participants) : null;
+  const participants = conversation.participants.map(id => usersById.get(id)).filter(Boolean) as MockUser[];
+  const conversationMedia = allMedia.filter(m => m.conversationId === conversationId);
+  const conversationReports = allReports.filter(r => r.conversationId === conversationId);
+  const directTitle = conversation.type === "direct" ? getDirectTitle(conversation.participants, usersById) : null;
   const displayTitle = directTitle || conversation.title;
+  const msgReports = buildMsgReports(conversation.id, allReports, usersById);
 
   const galleryItems: GalleryItem[] = conversationMedia.map((m, i) => ({
     id: i,
@@ -158,8 +219,8 @@ export default function ConversationDetailPage() {
   // Filtered media
   const filteredMedia = mediaFilter === "all" ? conversationMedia : conversationMedia.filter(m => m.type === mediaFilter);
 
-  // Reports connected to messages — built dynamically from real REPORTS data
-  const msgReportsMap = buildMsgReports(conversationId || "");
+  // Reports connected to messages — built dynamically from API reports
+  const msgReportsMap = msgReports;
   const messageReports = Object.entries(msgReportsMap).map(([msgId, rpt]) => {
     const msg = messages.find(m => m.id === msgId);
     return { msgId, msg, reason: rpt.reason, reporter: rpt.reporter, reporterName: rpt.reporterName, reportedUser: rpt.reportedUser, status: rpt.status, time: rpt.time, reportId: rpt.reportId };
@@ -296,7 +357,7 @@ export default function ConversationDetailPage() {
                         {!isSameSender && (
                           <div className={cn("flex items-center gap-2 mb-1", isFirstUser ? "flex-row-reverse" : "")}>
                             <span className="text-xs font-semibold">{msg.senderName}</span>
-                            {(() => { const u = getUserById(msg.senderId); return u?.role && u.role !== "User" ? (
+                            {(() => { const u = usersById.get(msg.senderId); return u?.role && u.role !== "User" ? (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground uppercase">{u.role}</span>
                             ) : null; })()}
                             <span className="text-[10px] text-muted-foreground">{formatTime(msg.timestamp)}</span>

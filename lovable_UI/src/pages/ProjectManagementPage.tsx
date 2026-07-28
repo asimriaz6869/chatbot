@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useProject } from "@/hooks/useProjectStore";
-import { projectStore, ProjectFeature } from "@/stores/projectStore";
+import { projectStore } from "@/stores/projectStore";
 import {
   ArrowLeft, Copy, Edit2, Plus, Key, Shield, ShieldCheck, Lock, Info,
   Users, MessageSquare, FileImage, AlertTriangle, ShieldBan, BarChart3,
-  Globe, Link2, Webhook, RefreshCw, Eye, EyeOff, ExternalLink,
-  Circle, Zap, Radio, Server, CheckCircle2,
+  Link2, RefreshCw, Eye, EyeOff, Radio, Check, X,
+  Zap, Server, CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -96,6 +97,107 @@ function FieldRow({ label, value, mono, copyLabel, masked: initialMasked, action
   );
 }
 
+function EditableField({
+  label,
+  value,
+  placeholder,
+  mono,
+  onSave,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  mono?: boolean;
+  onSave: (next: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [value, editing]);
+
+  const cancel = () => {
+    setDraft(value);
+    setEditing(false);
+  };
+
+  const save = async () => {
+    const next = draft.trim();
+    if (next === value.trim()) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave(draft);
+      setEditing(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to save.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="py-2.5">
+      <span className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">{label}</span>
+      {editing ? (
+        <div className="flex items-center gap-1.5 mt-1">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={placeholder}
+            className={cn("h-8 text-[13px]", mono && "font-mono")}
+            autoFocus
+            disabled={saving}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save();
+              if (e.key === "Escape") cancel();
+            }}
+          />
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className="h-7 w-7 rounded flex items-center justify-center text-success hover:bg-success/10 transition-colors shrink-0"
+            title="Save"
+          >
+            <Check className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={cancel}
+            disabled={saving}
+            className="h-7 w-7 rounded flex items-center justify-center text-muted-foreground hover:bg-secondary transition-colors shrink-0"
+            title="Cancel"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-start justify-between gap-3 mt-0.5">
+          <div className="min-w-0 flex-1">
+            {value ? (
+              <code className={cn("text-[13px] break-all", mono ? "font-mono bg-secondary/60 px-1.5 py-0.5 rounded" : "font-medium")}>
+                {value}
+              </code>
+            ) : (
+              <div className="text-xs text-muted-foreground/60 italic">Not configured</div>
+            )}
+          </div>
+          <button
+            onClick={() => setEditing(true)}
+            className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors shrink-0 mt-0.5"
+            title={`Edit ${label}`}
+          >
+            <Edit2 className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProjectManagementPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
@@ -178,11 +280,17 @@ export default function ProjectManagementPage() {
           <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
             <Edit2 className="h-3.5 w-3.5 text-primary" /> Basic Settings
           </h3>
-          <FieldRow label="Project Name" value={project.name} action={
-            <button className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors">
-              <Edit2 className="h-3 w-3" />
-            </button>
-          } />
+          <EditableField
+            label="Project Name"
+            value={project.name}
+            placeholder="Project name"
+            onSave={async (next) => {
+              const name = next.trim();
+              if (!name) throw new Error("Project name is required.");
+              await projectStore.update(project.id, { name });
+              toast.success("Project name updated");
+            }}
+          />
           <FieldRow label="App ID" value={project.appId} mono copyLabel="App ID" />
           <div className="flex items-start justify-between gap-3 py-2.5">
             <div>
@@ -195,6 +303,18 @@ export default function ProjectManagementPage() {
                 <span className="text-[13px] font-medium">{project.authMode}</span>
               </div>
             </div>
+            <button
+              onClick={() => {
+                const next = project.authMode === "Secure Mode" ? "Testing Mode" : "Secure Mode";
+                void projectStore.update(project.id, { authMode: next })
+                  .then(() => toast.success(`Auth mode set to ${next}`))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to update auth mode."));
+              }}
+              className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mt-1"
+              title="Toggle auth mode"
+            >
+              <Edit2 className="h-3 w-3" />
+            </button>
           </div>
           <div className="flex items-start justify-between gap-3 py-2.5">
             <div>
@@ -204,6 +324,20 @@ export default function ProjectManagementPage() {
                 <span className="text-[13px] font-medium">{project.environment}</span>
               </div>
             </div>
+            <button
+              onClick={() => {
+                const cycle = ["Live", "Dev", "Staging"] as const;
+                const idx = cycle.indexOf(project.environment as typeof cycle[number]);
+                const next = cycle[(idx + 1) % cycle.length];
+                void projectStore.update(project.id, { environment: next })
+                  .then(() => toast.success(`Environment set to ${next}`))
+                  .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to update environment."));
+              }}
+              className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mt-1"
+              title="Cycle environment"
+            >
+              <Edit2 className="h-3 w-3" />
+            </button>
           </div>
           <div className="flex items-start justify-between gap-3 py-2.5">
             <div>
@@ -232,9 +366,26 @@ export default function ProjectManagementPage() {
             </button>
           } />
           <FieldRow label="Secondary Certificate" value={project.secondarySecret} mono masked copyLabel="Secondary Secret" />
-          <FieldRow label="Allowed Origins" value={project.allowedOrigins?.length ? project.allowedOrigins.join(", ") : undefined} />
+          <EditableField
+            label="Allowed Origins"
+            value={project.allowedOrigins?.join(", ") || ""}
+            placeholder="https://app.example.com, https://admin.example.com"
+            mono
+            onSave={async (next) => {
+              const origins = next.split(",").map((s) => s.trim()).filter(Boolean);
+              await projectStore.updateAllowedOrigins(project.id, origins);
+              toast.success("Allowed origins updated");
+            }}
+          />
           <div className="flex gap-2 pt-2">
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => toast.success("Temp token generated: tok_" + Math.random().toString(36).slice(2, 10))}>
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs h-7" onClick={() => {
+              void projectStore.generateTempToken(project.id)
+                .then(({ token, expiresAt }) => {
+                  void navigator.clipboard.writeText(token);
+                  toast.success(`Token copied (expires ${new Date(expiresAt).toLocaleString()})`);
+                })
+                .catch((err) => toast.error(err instanceof Error ? err.message : "Unable to generate token."));
+            }}>
               <Key className="h-3 w-3" /> Generate Token
             </Button>
             {!project.secondarySecret && (
@@ -257,7 +408,17 @@ export default function ProjectManagementPage() {
           <FieldRow label="REST API Base URL" value={project.apiBaseUrl} mono copyLabel="API URL" />
           <FieldRow label="Socket.io / Realtime Endpoint" value={project.socketUrl} mono copyLabel="Socket URL" />
           <FieldRow label="Token Endpoint" value={project.tokenEndpoint} mono copyLabel="Token Endpoint" />
-          <FieldRow label="Webhook URL" value={project.webhookUrl} mono copyLabel="Webhook URL" />
+          <EditableField
+            label="Webhook URL"
+            value={project.webhookUrl || ""}
+            placeholder="https://your-app.com/webhooks/loconet"
+            mono
+            onSave={async (next) => {
+              const url = next.trim();
+              await projectStore.update(project.id, { webhookUrl: url || null });
+              toast.success(url ? "Webhook URL updated" : "Webhook URL cleared");
+            }}
+          />
           <div className="flex items-start justify-between gap-3 py-2.5">
             <div>
               <span className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">Auth Method</span>

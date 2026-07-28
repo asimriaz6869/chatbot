@@ -289,6 +289,43 @@ class ProjectController extends Controller
         ], 'Secondary certificate generated successfully.');
     }
 
+    /**
+     * Generate a short-lived temp access token for the project.
+     */
+    public function generateTempToken(Request $request, string $projectId): JsonResponse
+    {
+        $project = $this->findOwnedProject($request, $projectId);
+
+        if (! $project) {
+            return ApiResponse::error('Project not found.', 404);
+        }
+
+        /** @var User $user */
+        $user = $request->user();
+
+        $token = 'tok_'.bin2hex(random_bytes(16));
+        $expiresAt = now()->addHours(12);
+
+        $tokens = is_array($project->temp_tokens) ? $project->temp_tokens : [];
+        $tokens[] = [
+            'token' => $token,
+            'expires_at' => $expiresAt->toIso8601String(),
+            'created_by' => (string) $user->getKey(),
+        ];
+        $project->temp_tokens = array_slice($tokens, -20);
+        $project->save();
+
+        $this->activityLogger->log($user, "Generated temp token for {$project->name}", 'settings', [
+            'project_id' => (string) $project->getKey(),
+        ]);
+
+        return ApiResponse::success([
+            'token' => $token,
+            'token_type' => 'Bearer',
+            'expires_at' => $expiresAt->toIso8601String(),
+        ], 'Temporary token generated successfully.');
+    }
+
     private function findOwnedProject(Request $request, string $projectId): ?Project
     {
         /** @var User $user */

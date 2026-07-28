@@ -128,4 +128,11 @@ export const projectsApi = {
       { method: "POST" },
     );
   },
+
+  generateTempToken(projectId: string) {
+    return apiRequest<{ token: string; token_type: string; expires_at: string }>(
+      `/projects/${projectId}/temp-token`,
+      { method: "POST" },
+    );
+  },
 };

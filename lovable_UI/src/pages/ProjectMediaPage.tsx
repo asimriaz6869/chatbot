@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { MEDIA, filterByProject } from "@/stores/mockData";
+import { projectDataApi, type ApiProjectMedia } from "@/lib/api/projectData";
+import { useAsyncList } from "@/hooks/useAsyncList";
 import { useProjects } from "@/hooks/useProjectStore";
-import { ArrowLeft, Search, FileImage, FileAudio, Film, FileText, Flag, Trash2, Eye, Download, Filter } from "lucide-react";
+import { ArrowLeft, Search, FileImage, FileAudio, Film, FileText, Flag, Trash2, Eye, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,20 +26,29 @@ export default function ProjectMediaPage() {
   const project = projects.find(p => p.id === projectId);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [selectedMedia, setSelectedMedia] = useState<typeof MEDIA[0] | null>(null);
+  const [selectedMedia, setSelectedMedia] = useState<ApiProjectMedia | null>(null);
+
+  const { items: allMedia, loading, error } = useAsyncList<ApiProjectMedia>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.media(projectId);
+      return items;
+    },
+    [projectId],
+  );
 
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
-  let media = filterByProject(MEDIA, project.name);
+  let media = allMedia;
   if (search) media = media.filter(m => m.name.toLowerCase().includes(search.toLowerCase()));
   if (typeFilter !== "all") media = media.filter(m => m.type === typeFilter);
 
   const counts = {
-    all: filterByProject(MEDIA, project.name).length,
-    image: filterByProject(MEDIA, project.name).filter(m => m.type === "image").length,
-    voice: filterByProject(MEDIA, project.name).filter(m => m.type === "voice").length,
-    video: filterByProject(MEDIA, project.name).filter(m => m.type === "video").length,
-    document: filterByProject(MEDIA, project.name).filter(m => m.type === "document").length,
+    all: allMedia.length,
+    image: allMedia.filter(m => m.type === "image").length,
+    voice: allMedia.filter(m => m.type === "voice").length,
+    video: allMedia.filter(m => m.type === "video").length,
+    document: allMedia.filter(m => m.type === "document").length,
   };
 
   return (
@@ -66,9 +76,12 @@ export default function ProjectMediaPage() {
         </div>
       </div>
 
-      {/* Grid view */}
+      {error && <div className="text-sm text-destructive">{error}</div>}
+
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {media.map(m => (
+        {loading ? (
+          <div className="col-span-full text-center py-12 text-muted-foreground text-sm">Loading media...</div>
+        ) : media.map(m => (
           <div
             key={m.id}
             onClick={() => setSelectedMedia(m)}
@@ -79,7 +92,7 @@ export default function ProjectMediaPage() {
             </div>
             <div className="text-sm font-medium truncate">{m.name}</div>
             <div className="text-xs text-muted-foreground mt-0.5">{m.size} · {m.uploaded}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">by {m.uploadedBy}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">by {m.uploaded_by}</div>
             {m.flagged && (
               <div className="flex items-center gap-1 mt-2 text-warning text-[10px] font-semibold">
                 <Flag className="h-3 w-3" /> Flagged
@@ -87,12 +100,11 @@ export default function ProjectMediaPage() {
             )}
           </div>
         ))}
-        {media.length === 0 && (
+        {!loading && media.length === 0 && (
           <div className="col-span-full text-center py-12 text-muted-foreground text-sm">No media files found</div>
         )}
       </div>
 
-      {/* Detail dialog */}
       <Dialog open={!!selectedMedia} onOpenChange={() => setSelectedMedia(null)}>
         <DialogContent className="sm:max-w-[480px]">
           {selectedMedia && (
@@ -110,13 +122,8 @@ export default function ProjectMediaPage() {
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div><span className="text-muted-foreground text-xs">Type</span><div className="font-medium capitalize">{selectedMedia.type}</div></div>
                   <div><span className="text-muted-foreground text-xs">Size</span><div className="font-medium">{selectedMedia.size}</div></div>
-                  <div><span className="text-muted-foreground text-xs">Uploaded by</span><div className="font-medium">{selectedMedia.uploadedBy}</div></div>
+                  <div><span className="text-muted-foreground text-xs">Uploaded by</span><div className="font-medium">{selectedMedia.uploaded_by}</div></div>
                   <div><span className="text-muted-foreground text-xs">Uploaded</span><div className="font-medium">{selectedMedia.uploaded}</div></div>
-                  {selectedMedia.flagged && (
-                    <div className="col-span-2">
-                      <span className="text-warning text-xs font-semibold flex items-center gap-1"><Flag className="h-3 w-3" /> This file has been flagged for review</span>
-                    </div>
-                  )}
                 </div>
                 <div className="flex gap-2 pt-2">
                   <Button variant="outline" size="sm" className="gap-1.5 flex-1"><Eye className="h-3.5 w-3.5" /> Preview</Button>

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import { PageHeader, SectionCard, StatusBadge } from "@/components/ui-shared";
-import { USERS, filterByProject } from "@/stores/mockData";
+import { useParams, useNavigate } from "react-router-dom";
+import { projectDataApi, type ApiProjectMember } from "@/lib/api/projectData";
+import { useAsyncList } from "@/hooks/useAsyncList";
 import { useProjects } from "@/hooks/useProjectStore";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskEmail } from "@/lib/privacy";
@@ -20,13 +20,27 @@ export default function ProjectUsersPage() {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
+  const { items: users, loading, error } = useAsyncList<ApiProjectMember>(
+    async () => {
+      if (!projectId) return [];
+      const { items } = await projectDataApi.users(projectId);
+      return items;
+    },
+    [projectId],
+  );
+
   if (!project) return <div className="py-24 text-center text-muted-foreground">Project not found</div>;
 
-  let users = filterByProject(USERS, project.name);
-  if (search) users = users.filter(u => u.name.toLowerCase().includes(search.toLowerCase()) || u.email.toLowerCase().includes(search.toLowerCase()));
-  if (roleFilter !== "all") users = users.filter(u => u.role === roleFilter);
+  let filtered = users;
+  if (search) {
+    filtered = filtered.filter(u =>
+      u.name.toLowerCase().includes(search.toLowerCase())
+      || u.email.toLowerCase().includes(search.toLowerCase()),
+    );
+  }
+  if (roleFilter !== "all") filtered = filtered.filter(u => u.role === roleFilter);
 
-  const roles = [...new Set(filterByProject(USERS, project.name).map(u => u.role))];
+  const roles = [...new Set(users.map(u => u.role))];
   const hideSensitive = privacyPreferences.hide_sensitive;
 
   return (
@@ -52,6 +66,8 @@ export default function ProjectUsersPage() {
         </div>
       </div>
 
+      {error && <div className="text-sm text-destructive">{error}</div>}
+
       <div className="rounded-xl border bg-card overflow-hidden">
         <Table>
           <TableHeader>
@@ -65,9 +81,11 @@ export default function ProjectUsersPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {users.length === 0 ? (
+            {loading ? (
+              <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">Loading users...</TableCell></TableRow>
+            ) : filtered.length === 0 ? (
               <TableRow><TableCell colSpan={6} className="text-center py-12 text-muted-foreground">No users found</TableCell></TableRow>
-            ) : users.map(u => (
+            ) : filtered.map(u => (
               <TableRow key={u.id} className="cursor-pointer hover:bg-secondary/40">
                 <TableCell>
                   <div className="flex items-center gap-3">
@@ -90,8 +108,8 @@ export default function ProjectUsersPage() {
                   </div>
                 </TableCell>
                 <TableCell><span className="text-xs font-medium px-2 py-0.5 rounded-md bg-secondary">{u.role}</span></TableCell>
-                <TableCell className="text-xs text-muted-foreground">{u.joinedAt}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{u.lastActive}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{u.joined_at}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{u.last_active}</TableCell>
                 <TableCell>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
